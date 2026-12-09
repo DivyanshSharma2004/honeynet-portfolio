@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Divyansh Sharma · Honeynet Threat Analysis</title>
+<meta name="description" content="A distributed T-Pot honeynet exposed to the internet for 16 days: 149M events, 230,000+ attack sessions, and one router bot rebuilt from its own upload commands. SOC and malware-analysis case study.">
+<meta name="theme-color" content="#0b0f17">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0f17;
+    --bg-2:#0e1420;
+    --panel:#121a28;
+    --panel-2:#16202f;
+    --line:#223047;
+    --text:#e8eef6;
+    --muted:#93a3b8;
+    --faint:#6a7a90;
+    --accent:#2fe3d0;      /* cyan */
+    --accent-2:#ff3d7f;    /* attack-map magenta */
+    --warn:#ffb648;
+    --maxw:1120px;
+    --gutter:clamp(16px,4vw,40px);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--text);
+    font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+    font-size:17px;line-height:1.65;-webkit-font-smoothing:antialiased;
+    overflow-x:hidden;
+  }
+  .mono{font-family:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace}
+  a{color:var(--accent);text-decoration:none}
+  h1,h2,h3{line-height:1.12;margin:0;letter-spacing:-0.02em;font-weight:700}
+  p{margin:0 0 1em}
+  .wrap{max-width:var(--maxw);margin:0 auto;padding-inline:var(--gutter)}
+
+  /* ---------- fixed background video ---------- */
+  .video-bg{
+    position:fixed;inset:0;z-index:-2;overflow:hidden;
+    background:#06080d url("assets/attack-map-poster.jpg") center/cover no-repeat;
+    will-change:opacity;
+  }
+  .video-bg video{
+    position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+    min-width:100%;min-height:100%;width:auto;height:auto;object-fit:cover;
+    filter:saturate(1.05) contrast(1.02);
+  }
+  .video-tint{
+    position:fixed;inset:0;z-index:-1;pointer-events:none;
+    background:
+      radial-gradient(130% 90% at 50% 8%, rgba(11,15,23,.30), rgba(11,15,23,.72) 55%, rgba(11,15,23,.96) 100%),
+      linear-gradient(180deg, rgba(11,15,23,.35) 0%, rgba(11,15,23,.55) 60%, var(--bg) 100%);
+  }
+
+  /* ---------- nav ---------- */
+  nav{
+    position:fixed;top:0;left:0;right:0;z-index:50;
+    display:flex;align-items:center;justify-content:space-between;
+    padding:14px var(--gutter);
+    background:linear-gradient(180deg,rgba(11,15,23,.72),rgba(11,15,23,0));
+    backdrop-filter:blur(2px);
+    transition:background .3s ease,border-color .3s ease;
+    border-bottom:1px solid transparent;
+  }
+  nav.solid{background:rgba(9,13,20,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:700;letter-spacing:-.01em}
+  .brand .dot{width:9px;height:9px;border-radius:50%;background:var(--accent);box-shadow:0 0 12px var(--accent)}
+  .navlinks{display:flex;gap:26px;font-size:14px}
+  .navlinks a{color:var(--muted);transition:color .2s}
+  .navlinks a:hover{color:var(--text)}
+  @media(max-width:720px){.navlinks{display:none}}
+
+  /* ---------- hero ---------- */
+  .hero{min-height:100svh;display:flex;align-items:center;position:relative}
+  .hero .wrap{width:100%;padding-block:120px 90px}
+  .eyebrow{
+    display:inline-flex;align-items:center;gap:10px;
+    font-family:"JetBrains Mono",monospace;font-size:12.5px;letter-spacing:.22em;
+    text-transform:uppercase;color:var(--accent);margin-bottom:26px;
+    border:1px solid rgba(47,227,208,.3);border-radius:999px;padding:7px 14px;
+    background:rgba(47,227,208,.06);
+  }
+  .hero h1{font-size:clamp(2.4rem,6.4vw,5rem);font-weight:800;max-width:14ch}
+  .hero h1 .hl{color:var(--accent)}
+  .hero .lede{font-size:clamp(1.05rem,2.3vw,1.4rem);color:#cdd9e8;max-width:46ch;margin-top:22px}
+  .hero .who{
+    margin-top:38px;display:flex;align-items:center;gap:16px;flex-wrap:wrap;
+    font-size:15px;color:var(--muted)
+  }
+  .hero .who b{color:var(--text);font-weight:600}
+  .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:30px}
+  .chip{
+    font-family:"JetBrains Mono",monospace;font-size:12px;color:var(--muted);
+    border:1px solid var(--line);border-radius:6px;padding:5px 10px;background:rgba(18,26,40,.5)
+  }
+  .scrollcue{
+    position:absolute;left:50%;bottom:26px;transform:translateX(-50%);
+    font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--faint);
+    display:flex;flex-direction:column;align-items:center;gap:8px;animation:bob 2.4s ease-in-out infinite
+  }
+  .scrollcue .bar{width:1px;height:34px;background:linear-gradient(var(--accent),transparent)}
+  @keyframes bob{0%,100%{transform:translate(-50%,0)}50%{transform:translate(-50%,7px)}}
+
+  /* ---------- sections ---------- */
+  section.band{position:relative;background:var(--bg);border-top:1px solid var(--line)}
+  section.band.alt{background:var(--bg-2)}
+  .band .wrap{padding-block:clamp(64px,9vw,110px)}
+  .kicker{
+    font-family:"JetBrains Mono",monospace;font-size:13px;letter-spacing:.14em;
+    color:var(--accent);text-transform:uppercase;margin-bottom:14px;display:block
+  }
+  .kicker .num{color:var(--faint)}
+  h2.title{font-size:clamp(1.7rem,4vw,2.7rem);font-weight:700;max-width:20ch}
+  .intro{color:var(--muted);font-size:clamp(1.02rem,2vw,1.18rem);max-width:62ch;margin-top:18px}
+
+  /* stat grid */
+  .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:44px}
+  @media(max-width:680px){.stats{grid-template-columns:repeat(2,1fr)}}
+  .stat{
+    border:1px solid var(--line);border-radius:14px;padding:22px 20px;background:var(--panel);
+    position:relative;overflow:hidden
+  }
+  .stat::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--accent);opacity:.8}
+  .stat .n{font-family:"JetBrains Mono",monospace;font-size:clamp(1.7rem,4vw,2.3rem);font-weight:700;letter-spacing:-.02em}
+  .stat .l{color:var(--muted);font-size:13.5px;margin-top:6px;line-height:1.4}
+  .stat.mag::before{background:var(--accent-2)}
+
+  /* architecture flow */
+  .flow{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-top:40px}
+  @media(max-width:860px){.flow{grid-template-columns:repeat(2,1fr)}}
+  .node{
+    border:1px solid var(--line);border-radius:12px;padding:18px 16px;background:var(--panel);
+    position:relative
+  }
+  .node .step{font-family:"JetBrains Mono",monospace;font-size:11px;color:var(--faint);letter-spacing:.1em}
+  .node h4{margin:8px 0 6px;font-size:15px;color:var(--accent)}
+  .node p{font-size:13.5px;color:var(--muted);margin:0}
+
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:24px;margin-top:40px}
+  @media(max-width:820px){.two{grid-template-columns:1fr}}
+
+  /* evidence cards */
+  .ev{display:grid;grid-template-columns:repeat(2,1fr);gap:16px;margin-top:40px}
+  @media(max-width:760px){.ev{grid-template-columns:1fr}}
+  .card{border:1px solid var(--line);border-radius:14px;padding:22px;background:var(--panel)}
+  .tag{
+    font-family:"JetBrains Mono",monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;
+    padding:4px 9px;border-radius:5px;display:inline-block;margin-bottom:12px;font-weight:500
+  }
+  .tag.obs{color:#7ff0e2;background:rgba(47,227,208,.1);border:1px solid rgba(47,227,208,.3)}
+  .tag.inf{color:var(--warn);background:rgba(255,182,72,.1);border:1px solid rgba(255,182,72,.3)}
+  .tag.val{color:#9db8ff;background:rgba(120,150,255,.1);border:1px solid rgba(120,150,255,.3)}
+  .card h4{font-size:17px;margin:0 0 8px}
+  .card p{font-size:14.5px;color:var(--muted);margin:0}
+  .card p+p{margin-top:.6em}
+
+  /* figure */
+  figure{margin:40px 0 0}
+  figure.shot img{width:100%;display:block;border-radius:12px;border:1px solid var(--line);background:#06080d}
+  figure figcaption{color:var(--faint);font-size:13px;margin-top:10px;font-family:"JetBrains Mono",monospace}
+
+  /* malware decode block */
+  .decode{
+    margin-top:40px;border:1px solid var(--line);border-radius:16px;overflow:hidden;background:var(--panel)
+  }
+  .decode .head{padding:16px 22px;border-bottom:1px solid var(--line);background:var(--panel-2);
+    display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px}
+  .decode .head .t{font-weight:600}
+  .decode .head .meta{font-family:"JetBrains Mono",monospace;font-size:12px;color:var(--faint)}
+  .decode .body{padding:22px}
+  .hex{
+    font-family:"JetBrains Mono",monospace;font-size:13px;line-height:1.9;color:#cfe;
+    background:#070b12;border:1px solid var(--line);border-radius:10px;padding:16px;overflow-x:auto;
+    white-space:nowrap
+  }
+  .hex .b{color:var(--accent-2);font-weight:700}
+  .hex .c{color:var(--accent)}
+  .decode ol{margin:20px 0 0;padding-left:20px;color:var(--muted);font-size:14.5px}
+  .decode ol li{margin-bottom:9px}
+  .decode ol li b{color:var(--text);font-weight:600}
+  .verdict{
+    margin-top:22px;padding:16px 18px;border-left:3px solid var(--accent-2);
+    background:rgba(255,61,127,.06);border-radius:0 10px 10px 0;font-size:14.5px
+  }
+  .reflect{margin-top:32px;border:1px solid var(--line);border-left:3px solid var(--accent);
+    border-radius:0 14px 14px 0;background:var(--panel);padding:24px 26px}
+  .reflect .rlabel{font-family:"JetBrains Mono",monospace;font-size:12px;letter-spacing:.14em;
+    color:var(--accent);text-transform:uppercase;display:block;margin-bottom:12px}
+  .reflect p{color:#cdd9e8;font-size:16px;margin:0 0 .8em}
+  .reflect p:last-child{margin-bottom:0}
+  .reflect em{color:var(--text);font-style:italic}
+
+  /* skills */
+  .pills{display:flex;flex-wrap:wrap;gap:9px;margin-top:22px}
+  .pill{font-family:"JetBrains Mono",monospace;font-size:12.5px;color:var(--muted);
+    border:1px solid var(--line);border-radius:7px;padding:7px 12px;background:var(--panel)}
+  ul.habits{list-style:none;padding:0;margin:22px 0 0}
+  ul.habits li{padding:10px 0 10px 28px;position:relative;color:var(--muted);border-bottom:1px solid var(--line);font-size:15px}
+  ul.habits li::before{content:"→";position:absolute;left:0;color:var(--accent);font-family:"JetBrains Mono",monospace}
+  ul.habits li b{color:var(--text);font-weight:600}
+
+  footer{border-top:1px solid var(--line);background:#080b11}
+  footer .wrap{padding-block:46px;display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:18px}
+  footer .links{display:flex;gap:20px;font-size:14px}
+  footer .note{color:var(--faint);font-size:13px;max-width:52ch}
+
+  .disclaimer{color:var(--faint);font-size:12.5px;margin-top:14px;font-style:italic}
+</style>
+</head>
+<body>
+
+<!-- fixed background video -->
+<div class="video-bg" id="videoBg">
+  <video id="heroVid" autoplay muted loop playsinline preload="auto" poster="assets/attack-map-poster.jpg">
+    <source src="assets/attack-map.mp4" type="video/mp4">
+  </video>
+</div>
+<div class="video-tint"></div>
+
+<nav id="nav">
+  <div class="brand"><span class="dot"></span> Divyansh Sharma</div>
+  <div class="navlinks">
+    <a href="#architecture">Architecture</a>
+    <a href="#findings">Findings</a>
+    <a href="#malware">Malware</a>
+    <a href="#detection">Detection</a>
+    <a href="#skills">Skills</a>
+  </div>
+</nav>
+
+<!-- HERO -->
+<header class="hero">
+  <div class="wrap">
+    <span class="eyebrow">SOC &amp; Malware Analysis · Case Study</span>
+    <h1>Distributed Honeynet <span class="hl">Threat Analysis</span></h1>
+    <p class="lede">I put a honeynet on the open internet for 16 days and let it get attacked. Then I worked back from 149 million log events to the bots behind them, including a router malware loader that wrote itself onto the machine in chunks, with no download involved.</p>
+    <div class="who">
+      <span><b>Divyansh Sharma</b></span><span>·</span>
+      <span>Network Security, SOC &amp; Malware Analysis</span><span>·</span>
+      <span>27 Sep – 12 Oct 2026</span>
+    </div>
+    <div class="chips">
+      <span class="chip">T-Pot 24.04</span><span class="chip">GCP</span><span class="chip">Azure</span>
+      <span class="chip">Elastic / Kibana</span><span class="chip">Suricata</span><span class="chip">Cowrie</span>
+      <span class="chip">KQL / Dev Tools</span>
+    </div>
+  </div>
+  <div class="scrollcue"><span>Scroll</span><span class="bar"></span></div>
+</header>
+
+<!-- 01 OVERVIEW -->
+<section class="band" id="overview">
+  <div class="wrap">
+    <span class="kicker"><span class="num">01</span> / Project brief</span>
+    <h2 class="title">From raw events to a defensible case</h2>
+    <p class="intro">A honeynet is a set of decoy machines, honeypots, that nothing legitimate has any reason to touch. So every connection that reaches them is unsolicited, from routine internet scanning at one end to deliberate attacks at the other. I built one across two cloud providers, left it running for two weeks, and went through what the internet threw at it to see what it could actually tell me.</p>
+
+    <div class="stats">
+      <div class="stat"><div class="n">149.6M</div><div class="l">log events recorded across all sensors (16 days)</div></div>
+      <div class="stat mag"><div class="n">230,000+</div><div class="l">attack sessions on the SSH/Telnet honeypot alone</div></div>
+      <div class="stat"><div class="n">~65,000</div><div class="l">unique source IPs (Elasticsearch estimate)</div></div>
+      <div class="stat"><div class="n">8.9M</div><div class="l">CVE-tagged IDS alerts, triaged noise from real exploits</div></div>
+      <div class="stat mag"><div class="n">1</div><div class="l">router bot decoded from its own upload commands</div></div>
+      <div class="stat"><div class="n">3 / 2</div><div class="l">sensors across two clouds, one central Hive</div></div>
+    </div>
+    <p class="disclaimer">Every figure on this page was computed from a recorded Elasticsearch query over the 27 Sep – 12 Oct 2026 window (UTC). Counts above ~40,000 distinct values are approximate by design.</p>
+  </div>
+</section>
+
+<!-- 02 ARCHITECTURE -->
+<section class="band alt" id="architecture">
+  <div class="wrap">
+    <span class="kicker"><span class="num">02</span> / Telemetry architecture</span>
+    <h2 class="title">Collection path</h2>
+    <p class="intro">T-Pot in distributed mode: two lightweight sensors in different regions ship their honeypot logs back to a central Hive, which also runs honeypots and hosts the Elastic stack. One dashboard, one dataset, three vantage points.</p>
+
+    <div class="flow">
+      <div class="node"><div class="step">01 · SENSOR</div><h4>GCP · Singapore</h4><p>Internet-facing honeypots in Asia-Pacific.</p></div>
+      <div class="node"><div class="step">02 · SENSOR</div><h4>Azure · Belgium</h4><p>Internet-facing honeypots in Europe.</p></div>
+      <div class="node"><div class="step">03 · HIVE</div><h4>GCP · Belgium</h4><p>Central collector; also runs honeypots.</p></div>
+      <div class="node"><div class="step">04 · STORE</div><h4>Elasticsearch</h4><p>All events indexed as <span class="mono">logstash-*</span>.</p></div>
+      <div class="node"><div class="step">05 · ANALYSE</div><h4>Kibana + KQL</h4><p>Dev Tools queries and dashboards.</p></div>
+    </div>
+
+    <figure class="shot">
+      <img src="assets/attack-map-world.jpg" alt="T-Pot live attack map showing attack arcs converging on the sensors from around the world">
+      <figcaption>// T-Pot live attack map: inbound probes from six continents onto the Singapore and Belgium sensors</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- 03 FINDINGS -->
+<section class="band" id="findings">
+  <div class="wrap">
+    <span class="kicker"><span class="num">03</span> / What the data showed</span>
+    <h2 class="title">Most of the noise isn't the signal</h2>
+    <p class="intro">The 149 million is the number everyone wants to quote, and it's the least useful one here. Most of it is passive monitoring rather than attacks: P0f doing OS fingerprinting and the Suricata IDS. The honeypots themselves logged 14.6M events, about 9.8% of the total, and that smaller slice is where the real attack story is.</p>
+
+    <div class="ev">
+      <div class="card"><span class="tag obs">Observed</span><h4>Events are not attacks</h4><p>P0f accounted for 44.8% of all events and Suricata 41.4%. Both are monitoring records, not intrusions. Quoting "149M attacks" would have been wrong; the defensible figure is 230,000+ Cowrie sessions.</p></div>
+      <div class="card"><span class="tag obs">Observed</span><h4>Credentials are weak and shared</h4><p>On the SSH/Telnet honeypot, 207,000+ failed and 8,400+ successful logins. The most-tried pair on every sensor was <span class="mono">root / 123456</span>, consistent with a shared default-credential list.</p></div>
+      <div class="card"><span class="tag inf">Inference</span><h4>One address skewed the volume</h4><p>A single IP produced 10.8% of all events (16.2M), 98.9% of it at the Belgium sensor. Treating it as a pivot, not as "Belgium is under attack", kept the geographic read honest.</p></div>
+      <div class="card"><span class="tag val">Bounded</span><h4>Geolocation ≠ attribution</h4><p>A source IP is usually the last hop: a compromised device, VPN or rented host, not the attacker. Country rankings reflect data-centre capacity as much as anything, so no actor was named from them.</p></div>
+    </div>
+
+    <figure class="shot">
+      <img src="assets/kibana-dashboard.jpg" alt="Kibana T-Pot dashboard: per-honeypot counts, attack map, source-IP reputation and P0f OS distribution">
+      <figcaption>// Kibana T-Pot dashboard: per-honeypot volume, source-IP reputation, and P0f OS fingerprinting</figcaption>
+    </figure>
+    <figure class="shot">
+      <img src="assets/sensor-logs.jpg" alt="Stacked bar chart of event volume per sensor per 12 hours across the collection window">
+      <figcaption>// Event volume per sensor over the 16-day window: Singapore, Belgium (Azure) and the Hive</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- 04 MALWARE -->
+<section class="band alt" id="malware">
+  <div class="wrap">
+    <span class="kicker"><span class="num">04</span> / Malware deep-dive</span>
+    <h2 class="title">A router bot, typed in a chunk at a time</h2>
+    <p class="intro">The session I found most interesting was a Telnet login from 202.9.122.36 (Rohtak, India) that fired off 501 commands in about three minutes. The fake "device" had no <span class="mono">wget</span> or <span class="mono">curl</span> to download with, so the bot built its payload right there in the shell, a chunk at a time, using <span class="mono">echo -ne</span> with hex escapes. Because every byte is in the logs as text, I could rebuild the file and read its header without running anything, which is how I worked out it was a 32-bit MIPS router binary (below).</p>
+
+    <div class="decode">
+      <div class="head">
+        <span class="t">Session <span class="mono">546147ae37b4</span>: reconstructed payload header</span>
+        <span class="meta">SHA-256 6012ee27…7208a6 · file ./catzfygx</span>
+      </div>
+      <div class="body">
+        <div class="hex"><span class="c">echo -ne</span> '<span class="b">\x7F\x45\x4C\x46</span>\x01\x02\x01\x00…\x00<span class="b">\x02\x00\x08</span>\x00…' &gt; ./catzfygx</div>
+        <ol>
+          <li><b>\x7F\x45\x4C\x46</b> → "ELF": a Linux executable.</li>
+          <li><b>\x01</b> 32-bit · <b>\x02</b> big-endian byte order.</li>
+          <li><b>\x00\x08</b> → <b>MIPS</b>: the CPU family in cheap routers, DVRs and IoT boxes, not servers.</li>
+          <li>No section table (stripped), typical of bot binaries: smaller and harder to read.</li>
+          <li>Preceding commands tried menu-escape words (<span class="mono">enable, shell, sh</span>) and a <span class="mono">dd bs=52</span> read of <span class="mono">/bin/ls</span> to fingerprint the CPU before choosing the payload.</li>
+        </ol>
+        <div class="verdict">
+          <b>Assessment: Mirai-style IoT loader (inference).</b> The 52-byte header probe, the menu-escape sequence and the chunk-by-chunk <span class="mono">echo</span> upload match the loader pattern from the leaked Mirai source that many router botnets reuse. The intent is recruitment into a botnet for DDoS capacity and further scanning, not theft of any camera's video. The logs confirm the behaviour; the family name stays an inference.
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 05 DETECTION -->
+<section class="band" id="detection">
+  <div class="wrap">
+    <span class="kicker"><span class="num">05</span> / Detection &amp; evidence discipline</span>
+    <h2 class="title">What the IDS caught, and what it missed</h2>
+    <p class="intro">Signatures on their own weren't enough. While that payload was being written, Suricata only threw three low-confidence "hunting" alerts on the BusyBox setup commands, and nothing at all on the ELF binary going across the wire in plain Telnet. It shows why a network IDS needs host-level monitoring alongside it: something watching for a new file landing in <span class="mono">/tmp</span>, getting made executable, then run.</p>
+
+    <div class="ev">
+      <div class="card"><span class="tag obs">Observed</span><h4>8.9M CVE-tagged alerts, 97.8% noise</h4><p>Four signature tags for ordinary RDP, SNMP and VNC traffic accounted for nearly all of it. The real exploit attempts were the remaining ~2%.</p></div>
+      <div class="card"><span class="tag val">Bounded</span><h4>FortiOS CVE-2018-13379</h4><p>124,360 alerts from 3 IPs, but the rule fires twice per request, so ≈62,000 actual attempts. Stating the raw alert count as attempts would have overcounted 2×.</p></div>
+      <div class="card"><span class="tag obs">Observed</span><h4>Old flaws never die</h4><p>Exploit attempts spanned Shellshock (2014), Log4Shell (2021) and a DVR/camera CVE (2024-14007), several of them on CISA's Known Exploited Vulnerabilities list.</p></div>
+      <div class="card"><span class="tag inf">Inference</span><h4>Encrypted ≠ safe, cleartext ≠ caught</h4><p>The same attack over SSH would have been invisible to the network IDS. Over Telnet it was visible, yet the payload still slipped past the signature set.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- 06 SKILLS -->
+<section class="band alt" id="skills">
+  <div class="wrap">
+    <span class="kicker"><span class="num">06</span> / Skills &amp; reflection</span>
+    <h2 class="title">What I took from the work</h2>
+    <p class="intro">The strongest outcome was learning to join cloud setup, detection logic and careful evidence reading into one workflow, and to say plainly where the data stops.</p>
+
+    <div class="reflect">
+      <span class="rlabel">// Reflection</span>
+      <p>The hardest part wasn't the analysis, it was the plumbing: getting two sensors on different cloud providers to connect back to a central Hive. I also learned the value of backups the hard way. I didn't know T-Pot kept its logs on a 30-day retention policy until it started deleting my data, and a snapshot I'd taken earlier was the only reason I still had a dataset to work with.</p>
+      <p>The idea that stuck with me most was that malware doesn't have to be <em>downloaded</em> in the usual sense. I watched a bot write its payload straight onto the machine in chunks with <span class="mono">echo</span>, and I hadn't known you could build a working file that way. The biggest surprise in the data was the opposite of drama: how much of the "activity" wasn't attacks at all, with the Suricata IDS alone producing millions of alerts that were mostly noise.</p>
+    </div>
+
+    <div class="two">
+      <div>
+        <h3 style="font-size:1.1rem;margin-bottom:4px">Technical</h3>
+        <div class="pills">
+          <span class="pill">T-Pot distributed deploy</span><span class="pill">GCP + Azure VMs</span>
+          <span class="pill">Firewall / exposure design</span><span class="pill">Elasticsearch / Kibana</span>
+          <span class="pill">KQL &amp; Dev Tools aggregations</span><span class="pill">Cowrie session analysis</span>
+          <span class="pill">Suricata / CVE triage</span><span class="pill">ELF / hex payload reading</span>
+          <span class="pill">Snapshot restore &amp; ILM</span><span class="pill">Threat-intel lookups</span>
+        </div>
+      </div>
+      <div>
+        <h3 style="font-size:1.1rem;margin-bottom:4px">Analyst habits</h3>
+        <ul class="habits">
+          <li><b>Separate observation from inference</b>, and label every inference.</li>
+          <li><b>Pick the number that means something</b>: sessions, not raw events.</li>
+          <li><b>Treat an IP as a pivot</b>, not an identity.</li>
+          <li><b>State the limits</b> of a negative or estimated result.</li>
+          <li><b>Mind the cost</b>: ~€235 of cloud resources across GCP and Azure; sensors deallocated once the data was in.</li>
+        </ul>
+      </div>
+    </div>
+
+    <figure class="shot">
+      <img src="assets/azure-cost.jpg" alt="Azure cost analysis for the honeynet resource group showing total spend of 29.82 euros">
+      <figcaption>// Cost awareness: the Belgium (Azure) sensor at ~€2.50/day; ~€235 of cloud resources across GCP and Azure over the whole project</figcaption>
+    </figure>
+  </div>
+</section>
+
+<!-- 07 NEXT -->
+<section class="band" id="next">
+  <div class="wrap">
+    <span class="kicker"><span class="num">07</span> / What I'd do next</span>
+    <h2 class="title">How I'd push the lab further</h2>
+    <p class="intro">Two directions if I ran it again: one to stretch the engineering, one to go deeper on the malware.</p>
+    <div class="ev">
+      <div class="card">
+        <span class="tag val">Scale</span>
+        <h4>Add a third cloud (AWS)</h4>
+        <p>A sensor on AWS alongside GCP and Azure, partly for a third vantage point, partly to make the cross-cloud networking (the hardest part the first time) a harder engineering problem.</p>
+      </div>
+      <div class="card">
+        <span class="tag val">Depth</span>
+        <h4>Go beyond Cowrie</h4>
+        <p>This project centred on Cowrie, the SSH/Telnet honeypot. Next I'd analyse the binaries captured by <b>Dionaea</b> (which emulates Windows services like SMB file-sharing and saves the malware dropped onto them) and <b>Adbhoney</b> (which emulates Android Debug Bridge and catches payloads pushed to Android and IoT devices). A different class of malware from the router bots Cowrie saw.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div>
+      <div class="brand" style="margin-bottom:8px"><span class="dot"></span> Divyansh Sharma</div>
+      <div class="note">Distributed honeynet case study · built from recorded queries and bounded evidence · no compromise or actor attribution claimed.</div>
+    </div>
+    <div class="links">
+      <a href="https://www.linkedin.com/in/divyansh-sharma-cyber" id="liLink" target="_blank" rel="noopener">LinkedIn</a>
+      <a href="https://github.com/DivyanshSharma2004" id="ghLink" target="_blank" rel="noopener">GitHub</a>
+      <a href="#overview">Back to top ↑</a>
+    </div>
+  </div>
+</footer>
+
+<script>
+  // Fade the fixed background video out as the hero scrolls away, and
+  // pause it once hidden to save CPU. Respect reduced-motion.
+  (function(){
+    var bg = document.getElementById('videoBg');
+    var vid = document.getElementById('heroVid');
+    var nav = document.getElementById('nav');
+    var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (reduce && vid) { try { vid.removeAttribute('autoplay'); vid.pause(); } catch(e){} }
+
+    var ticking = false;
+    function update(){
+      ticking = false;
+      var h = window.innerHeight || 1;
+      var y = window.scrollY || window.pageYOffset || 0;
+      var op = Math.max(0, 1 - y / (h * 0.85));
+      bg.style.opacity = op.toFixed(3);
+      if (vid && !reduce){
+        if (op <= 0.02){ if(!vid.paused){ try{vid.pause();}catch(e){} } }
+        else { if(vid.paused){ try{vid.play().catch(function(){});}catch(e){} } }
+      }
+      nav.classList.toggle('solid', y > h * 0.6);
+    }
+    function onScroll(){ if(!ticking){ ticking = true; requestAnimationFrame(update); } }
+    window.addEventListener('scroll', onScroll, {passive:true});
+    window.addEventListener('resize', update);
+    update();
+  })();
+</script>
+</body>
+</html>
